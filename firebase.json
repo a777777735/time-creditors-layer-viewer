@@ -1,5 +1,6 @@
 {
   "hosting": {
+    "site": "time-creditors-layer-viewer",
     "public": "public",
     "ignore": [
       "firebase.json",
