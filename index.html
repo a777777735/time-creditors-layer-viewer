@@ -1301,7 +1301,10 @@
         l.visible = false;
       }
     });
-  
+    renderAll();
+    showToast("已套用場景預設：" + preset.label);
+  }
+
   let dir8Timer = null;
   function syncDir8Spin() {
     clearInterval(dir8Timer);
@@ -1360,10 +1363,6 @@
     else if (k === "arrowup" || k === "w") { e.preventDefault(); state.dir8Index = 4; renderStage(); }
     else if (k === "arrowdown" || k === "s") { e.preventDefault(); state.dir8Index = 0; renderStage(); }
   });
-
-  renderAll();
-    showToast("已套用場景預設：" + preset.label);
-  }
 
   function resetAll() {
     state.layers = INITIAL_LAYERS.map(l => ({ ...l }));
@@ -1938,6 +1937,7 @@
       });
       renderModeControls();
       renderStage();
+      syncDir8Spin();
     });
   });
 
