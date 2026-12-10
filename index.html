@@ -1,0 +1,2187 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《時間的債權人》2D 分層圖層檢視器</title>
+<style>
+  :root {
+    --bg: #0a0e17;
+    --panel: #111827;
+    --panel-2: #182234;
+    --border: #25334a;
+    --border-bright: #3b5070;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #f59e0b;
+    --accent-soft: rgba(245, 158, 11, 0.16);
+    --cyan: #38bdf8;
+    --cyan-soft: rgba(56, 189, 248, 0.16);
+    --purple: #a78bfa;
+    --purple-soft: rgba(167, 139, 250, 0.16);
+    --danger: #f87171;
+    --radius: 10px;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-x: hidden;
+  }
+  button, input, select { font-family: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  /* Checkerboard pattern for transparent PNG inspection */
+  .checker-bg {
+    background-color: #161c26;
+    background-image:
+      linear-gradient(45deg, #232c3b 25%, transparent 25%),
+      linear-gradient(-45deg, #232c3b 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #232c3b 75%),
+      linear-gradient(-45deg, transparent 75%, #232c3b 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+  .dark-bg { background: #070a10; }
+  .green-bg { background: #00b140; }
+
+  /* Layout Shell */
+  .app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    height: 100vh;
+  }
+
+  /* Header */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    z-index: 20;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #0b0f17;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    font-weight: 800;
+  }
+  .brand-text h1 {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .brand-text .sub {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mode-switch {
+    display: inline-flex;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 6px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.16s ease;
+    white-space: nowrap;
+  }
+  .mode-btn:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  .mode-btn.active {
+    background: var(--accent);
+    color: #0b0f17;
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.35);
+  }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 6px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--border-bright); background: #1e2a40; }
+  .btn-primary {
+    border-color: rgba(56, 189, 248, 0.5);
+    background: rgba(56, 189, 248, 0.15);
+    color: #7dd3fc;
+  }
+  .btn-primary:hover { background: rgba(56, 189, 248, 0.25); }
+  .btn-sm { padding: 4px 8px; font-size: 11px; }
+  .btn-danger {
+    border-color: rgba(248, 113, 113, 0.45);
+    color: var(--danger);
+    background: rgba(248, 113, 113, 0.1);
+  }
+  .btn-danger:hover { background: rgba(248, 113, 113, 0.2); }
+
+  /* Workspace 3-Column Grid */
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 290px minmax(0, 1fr) 275px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .panel {
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .panel-left { border-right: 1px solid var(--border); }
+  .panel-right { border-left: 1px solid var(--border); }
+
+  .panel-header {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: rgba(255,255,255,0.015);
+  }
+  .panel-title {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #cbd5e1;
+  }
+  .panel-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px;
+  }
+
+  /* Presets Bar */
+  .presets-box {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .preset-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .preset-btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .preset-btn:hover { border-color: var(--accent); color: #fde68a; }
+  .preset-btn.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: #fcd34d;
+  }
+
+  /* Filter Pills */
+  .filter-bar {
+    display: flex;
+    gap: 4px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .pill {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    transition: all 0.15s ease;
+  }
+  .pill:hover { color: var(--text); border-color: var(--border-bright); }
+  .pill.active {
+    background: var(--cyan-soft);
+    border-color: var(--cyan);
+    color: #7dd3fc;
+  }
+
+  /* Layer List */
+  .layer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .layer-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    transition: all 0.14s ease;
+    cursor: pointer;
+  }
+  .layer-item:hover { border-color: var(--border-bright); }
+  .layer-item.selected {
+    border-color: var(--accent);
+    background: rgba(245, 158, 11, 0.1);
+  }
+  .layer-item.hidden-layer { opacity: 0.52; }
+  .layer-thumb {
+    width: 38px;
+    height: 38px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+  }
+  .layer-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .layer-meta {
+    flex: 1;
+    min-width: 0;
+  }
+  .layer-name {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .layer-tags {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 2px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .tag {
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-weight: 700;
+    font-size: 10px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .tag-bg { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+  .tag-char { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+  .tag-prop { background: rgba(167, 139, 250, 0.2); color: #c4b5fd; }
+
+  .layer-ctrls {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .icon-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: rgba(255,255,255,0.03);
+    color: var(--muted);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    transition: all 0.12s ease;
+  }
+  .icon-btn:hover { color: var(--text); border-color: var(--border-bright); background: rgba(255,255,255,0.08); }
+  .icon-btn.active-eye { color: #7dd3fc; background: rgba(56, 189, 248, 0.14); }
+  .icon-btn.active-solo { color: #0b0f17; background: var(--accent); }
+
+  /* Center Stage */
+  .stage-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: #070b12;
+    position: relative;
+  }
+  .stage-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    background: rgba(17, 24, 39, 0.9);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    z-index: 10;
+  }
+  .toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ctrl-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .ctrl-inline input[type="range"] { width: 88px; accent-color: var(--accent); }
+  .ctrl-inline strong { color: var(--text); font-variant-numeric: tabular-nums; min-width: 34px; }
+
+  .stage-viewport {
+    flex: 1;
+    position: relative;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    min-height: 320px;
+  }
+  .stage-viewport.drag-over::after {
+    content: "放開以匯入為新圖層";
+    position: absolute;
+    inset: 12px;
+    border: 2px dashed var(--accent);
+    border-radius: 12px;
+    background: rgba(10, 14, 23, 0.82);
+    color: #fde68a;
+    font-size: 16px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    z-index: 50;
+    pointer-events: none;
+  }
+
+  /* 2D Composite Stage */
+  .canvas-frame {
+    position: relative;
+    width: 100%;
+    max-width: 880px;
+    aspect-ratio: 16 / 9;
+    border-radius: 10px;
+    border: 1px solid var(--border-bright);
+    overflow: hidden;
+    box-shadow: var(--shadow);
+    transform-origin: center center;
+    user-select: none;
+    touch-action: none;
+  }
+  .comp-layer {
+    position: absolute;
+    transform-origin: center center;
+    cursor: grab;
+    transition: outline-color 0.12s ease;
+  }
+  .comp-layer:active { cursor: grabbing; }
+  .comp-layer.is-bg {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+  }
+  .comp-layer.is-bg img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    pointer-events: none;
+  }
+  .comp-layer.is-fg img {
+    display: block;
+    max-height: 100%;
+    width: auto;
+    height: 100%;
+    pointer-events: none;
+  }
+  .comp-layer.show-guide.selected {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
+  }
+  .comp-layer .layer-badge-float {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(10, 14, 23, 0.86);
+    border: 1px solid var(--accent);
+    color: #fde68a;
+    font-size: 10px;
+    font-weight: 700;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+
+  /* Exploded 2.5D Split Stack View */
+  .exploded-scene {
+    width: 100%;
+    height: 100%;
+    min-height: 360px;
+    display: grid;
+    place-items: center;
+    perspective: 1400px;
+    overflow: visible;
+  }
+  .exploded-stack {
+    position: relative;
+    width: min(76vw, 640px);
+    aspect-ratio: 16 / 9;
+    transform-style: preserve-3d;
+    transition: transform 0.25s ease;
+  }
+  .exploded-plane {
+    position: absolute;
+    inset: 0;
+    border-radius: 10px;
+    border: 1.5px solid rgba(148, 163, 184, 0.32);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    transition: transform 0.25s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .exploded-plane:hover {
+    border-color: var(--cyan);
+  }
+  .exploded-plane.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 18px 40px rgba(0,0,0,0.65);
+  }
+  .exploded-plane-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .exploded-label {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: rgba(10, 14, 23, 0.88);
+    border: 1px solid var(--border-bright);
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .exploded-label .z-pill {
+    background: var(--accent);
+    color: #0b0f17;
+    padding: 0 5px;
+    border-radius: 3px;
+    font-size: 10px;
+  }
+
+  /* Split Grid View */
+  .split-grid-wrap {
+    width: 100%;
+    align-self: flex-start;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 14px;
+  }
+  .split-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+  .split-card:hover { border-color: var(--border-bright); transform: translateY(-2px); }
+  .split-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .split-card.is-hidden { opacity: 0.55; }
+  .split-card-stage {
+    height: 180px;
+    position: relative;
+    display: grid;
+    place-items: center;
+    padding: 10px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--border);
+  }
+  .split-card-stage img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .split-card-z {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    background: rgba(10, 14, 23, 0.85);
+    border: 1px solid var(--border-bright);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .split-card-body {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .split-card-title {
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .split-card-sub {
+    font-size: 10px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .split-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .split-card-actions input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent);
+  }
+
+  /* Right Inspector */
+  .inspector-preview {
+    height: 150px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+  .inspector-preview img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+  .info-box {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 12px;
+    font-size: 11px;
+  }
+  .info-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 0;
+  }
+  .info-row span:first-child { color: var(--muted); flex-shrink: 0; }
+  .info-row span:last-child { text-align: right; word-break: break-all; font-weight: 600; }
+
+  .control-group {
+    margin-bottom: 12px;
+  }
+  .control-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .control-label strong { color: var(--text); font-variant-numeric: tabular-nums; }
+  .control-group input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+  .control-group select {
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .toggle-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  /* Mobile Drawer Tabs (hidden on desktop) */
+  .mobile-tabs {
+    display: none;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .mobile-tab-btn {
+    flex: 1;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--muted);
+    padding: 7px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .mobile-tab-btn.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: #fde68a;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    background: #1e293b;
+    border: 1px solid var(--accent);
+    color: var(--text);
+    padding: 9px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+    transition: all 0.2s ease;
+    z-index: 100;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Responsive Breakpoint */
+  @media (max-width: 980px) {
+    .app { height: auto; min-height: 100vh; }
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      overflow: visible;
+    }
+    .stage-col { order: 1; min-height: 360px; }
+    .mobile-tabs { display: flex; order: 2; }
+    .panel-left { order: 3; border-right: none; max-height: 460px; }
+    .panel-right { order: 4; border-left: none; max-height: 460px; }
+    .panel.mobile-hidden { display: none; }
+    .exploded-stack { width: min(86vw, 480px); }
+  }
+
+  /* 8-Dir Sprite Turntable Mode */
+  .dir8-wrap {
+    width: 100%;
+    max-width: 1080px;
+    align-self: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .dir8-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .dir8-chip {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--muted);
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    transition: all 0.14s ease;
+  }
+  .dir8-chip:hover { color: var(--text); border-color: var(--border-bright); }
+  .dir8-chip.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: #fde68a;
+  }
+  .dir8-main {
+    display: grid;
+    grid-template-columns: minmax(260px, 380px) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .dir8-turntable-card, .dir8-sheet-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .dir8-frame-box {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    position: relative;
+  }
+  .dir8-sprite-crop {
+    width: 100%;
+    height: 100%;
+    background-repeat: no-repeat;
+    background-size: 400% 200%;
+    image-rendering: auto;
+  }
+  .dir8-compass {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .dir8-compass button {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 6px 4px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .dir8-compass button.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0b0f17;
+  }
+  .dir8-compass button.spin-btn {
+    border-color: rgba(56, 189, 248, 0.5);
+    background: var(--cyan-soft);
+    color: #7dd3fc;
+  }
+  .dir8-compass button.spin-btn.spinning {
+    background: var(--cyan);
+    color: #0b0f17;
+  }
+  .dir8-sheet-preview {
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    position: relative;
+  }
+  .dir8-sheet-preview img {
+    width: 100%;
+    display: block;
+  }
+  .dir8-grid-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+  }
+  .dir8-grid-cell {
+    border: 1px dashed rgba(255,255,255,0.12);
+    cursor: pointer;
+    position: relative;
+    transition: background 0.14s ease;
+  }
+  .dir8-grid-cell:hover { background: rgba(56, 189, 248, 0.12); }
+  .dir8-grid-cell.active {
+    border: 2px solid var(--accent);
+    background: rgba(245, 158, 11, 0.14);
+  }
+  .dir8-grid-cell span {
+    position: absolute;
+    top: 4px;
+    left: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    background: rgba(10,14,23,0.82);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  @media (max-width: 860px) {
+    .dir8-main { grid-template-columns: 1fr; }
+  }
+
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">2D</div>
+      <div class="brand-text">
+        <h1>《時間的債權人》2D 分層圖層檢視器</h1>
+        <div class="sub">Google Drive 直連讀取：99_全書共享素材庫（場景 + 去背層 + 角色/道具八方圖）</div>
+      </div>
+    </div>
+
+    <div class="mode-switch" role="tablist" aria-label="檢視模式切換">
+      <button class="mode-btn active" id="modeExploded" data-mode="exploded" role="tab" aria-selected="true">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 12 12 17 22 12"/><polyline points="2 17 12 22 22 17"/></svg>
+        拆層透視
+      </button>
+      <button class="mode-btn" id="modeComposite" data-mode="composite" role="tab" aria-selected="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+        2D 合成
+      </button>
+      <button class="mode-btn" id="modeGrid" data-mode="grid" role="tab" aria-selected="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        獨立拆圖格
+      </button>
+      <button class="mode-btn" id="modeDir8" data-mode="dir8" role="tab" aria-selected="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polygon points="12 6 14 12 12 18 10 12 12 6"/></svg>
+        八方圖 8-Dir
+      </button>
+    </div>
+
+    <div class="top-actions">
+      <input type="file" id="fileInput" accept="image/*" multiple hidden>
+      <button class="btn" id="btnImport">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        匯入圖層
+      </button>
+      <button class="btn btn-primary" id="btnExport">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        匯出合成 PNG
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Left Panel: Layer Stack -->
+    <aside class="panel panel-left" id="panelLayers">
+      <div class="presets-box">
+        <div class="section-label">
+          <span>快速場景預設</span>
+          <button class="btn btn-sm" id="btnResetAll">重設</button>
+        </div>
+        <div class="preset-grid" id="presetGrid"></div>
+      </div>
+
+      <div class="panel-header">
+        <span class="panel-title">圖層堆疊（由上而下）</span>
+        <span id="visibleCount" style="font-size:11px;color:var(--cyan);font-weight:700;"></span>
+      </div>
+
+      <div class="filter-bar" id="filterBar"></div>
+
+      <div class="panel-body">
+        <div class="layer-list" id="layerList"></div>
+      </div>
+    </aside>
+
+    <!-- Center Stage -->
+    <section class="stage-col">
+      <div class="stage-toolbar">
+        <div class="toolbar-group">
+          <span style="font-size:11px;color:var(--muted);">畫布底紋：</span>
+          <button class="pill active" data-backdrop="checker">棋盤格</button>
+          <button class="pill" data-backdrop="dark">深黑</button>
+          <button class="pill" data-backdrop="green">綠幕</button>
+        </div>
+        <div class="toolbar-group" id="modeControls"></div>
+      </div>
+
+      <div class="stage-viewport" id="stageViewport"></div>
+    </section>
+
+    <!-- Mobile Drawer Switcher -->
+    <div class="mobile-tabs">
+      <button class="mobile-tab-btn active" id="mobTabLayers">圖層列表</button>
+      <button class="mobile-tab-btn" id="mobTabInspector">屬性調整</button>
+    </div>
+
+    <!-- Right Panel: Layer Inspector -->
+    <aside class="panel panel-right mobile-hidden" id="panelInspector">
+      <div class="panel-header">
+        <span class="panel-title">圖層屬性檢視</span>
+        <span id="inspectorZBadge" style="font-size:11px;color:var(--accent);font-weight:700;"></span>
+      </div>
+      <div class="panel-body" id="inspectorBody"></div>
+    </aside>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  function driveImgUrl(fileId, width = 2048) {
+    return `https://lh3.googleusercontent.com/d/${fileId}=w${width}`;
+  }
+  function driveFallbackUrl(fileId, width = 2048) {
+    return `https://drive.google.com/thumbnail?id=${fileId}&sz=w${width}`;
+  }
+  window.__driveImgFallback = function(imgEl, fileId) {
+    if (!imgEl || !fileId || imgEl.dataset.fallbackTried) return;
+    imgEl.dataset.fallbackTried = "1";
+    imgEl.src = driveFallbackUrl(fileId, 2048);
+  };
+
+  const SPRITES_8DIR = [
+    { id: "8dir_linyan", type: "char", name: "林硯（八方圖）", filename: "八方圖_01_林硯_LinYan_4x2_2048x1024.png", driveId: "1YdpJ_JU4uKUCQwIwQDGCmZ_EF4ZKWM-q", folder: "06_2D遊戲八方圖_8Dir_Sprites" },
+    { id: "8dir_suwei", type: "char", name: "蘇微（八方圖）", filename: "八方圖_02_蘇微_SuWei_4x2_2048x1024.png", driveId: "1N-md2z8OqVzyTVXyQjQ4CSo9ToR3U-au", folder: "06_2D遊戲八方圖_8Dir_Sprites" },
+    { id: "8dir_linshuyu", type: "char", name: "林書語（八方圖）", filename: "八方圖_03_林書語_LinShuyu_4x2_2048x1024.png", driveId: "131dHjqmDhW6VGMi4XHF6tYTSuhXR8Hmb", folder: "06_2D遊戲八方圖_8Dir_Sprites" },
+    { id: "8dir_luchen", type: "char", name: "陸沉（八方圖）", filename: "八方圖_04_陸沉_LuChen_4x2_2048x1024.png", driveId: "1bMRlh4Vl0gP94bFEXp3WZCE3KipRy1WV", folder: "06_2D遊戲八方圖_8Dir_Sprites" },
+    { id: "8dir_gumingyuan", type: "char", name: "顧明遠（八方圖）", filename: "八方圖_05_顧明遠_GuMingyuan_4x2_2048x1024.png", driveId: "1NQZD7qR0hYPUGCvN5vwQx0YXPxfl7b05", folder: "06_2D遊戲八方圖_8Dir_Sprites" },
+    { id: "8dir_cleaner", type: "char", name: "銀行清道夫裝甲兵（八方圖）", filename: "八方圖_06_銀行清道夫裝甲兵_Cleaner_4x2_2048x1024.png", driveId: "1TPPvVUmOHrbFAw_RGLPk4LMiMHNTOjHn", folder: "06_2D遊戲八方圖_8Dir_Sprites" },
+    { id: "8dir_prop_key", type: "prop", name: "離線金鑰與靜止沙漏", filename: "八方圖_道具01_離線金鑰與靜止沙漏_OfflineKey_4x2_2048x1024.png", driveId: "1j58uWev-euuXABYgiJNbo_PEM7eFpF-e", folder: "06_2D遊戲八方圖_8Dir_Sprites/道具八方圖_Props_8Dir" },
+    { id: "8dir_prop_oscilloscope", type: "prop", name: "復古 CRT 示波器", filename: "八方圖_道具02_復古CRT示波器_Oscilloscope_4x2_2048x1024.png", driveId: "1G2gpyBnxsDWvvPzo9OF-0Hg6qtvx6ETe", folder: "06_2D遊戲八方圖_8Dir_Sprites/道具八方圖_Props_8Dir" },
+    { id: "8dir_prop_pistol", type: "prop", name: "蘇微電弧改造手槍", filename: "八方圖_道具03_蘇微電弧手槍_ArcPistol_4x2_2048x1024.png", driveId: "1wMe0zA7GL7RoX69xZvWgoND7oDM0y0B2", folder: "06_2D遊戲八方圖_8Dir_Sprites/道具八方圖_Props_8Dir" },
+    { id: "8dir_prop_baton", type: "prop", name: "林硯電擊戰術棍", filename: "八方圖_道具04_林硯電擊戰術棍_ShockBaton_4x2_2048x1024.png", driveId: "1s8HyrAIsQgoSCsxHDZjhBbi3Rw-jZ3CX", folder: "06_2D遊戲八方圖_8Dir_Sprites/道具八方圖_Props_8Dir" },
+    { id: "8dir_prop_watch", type: "prop", name: "恆時黃銅懷錶", filename: "八方圖_道具05_恆時黃銅懷錶_PocketWatch_4x2_2048x1024.png", driveId: "1-oKJdQ3rcn1WhH9GzDgz0UIiNL_THNJF", folder: "06_2D遊戲八方圖_8Dir_Sprites/道具八方圖_Props_8Dir" }
+  ];
+
+  const DIR8_META = [
+    { idx: 0, col: 0, row: 0, code: "S",  zh: "南 · 正前" },
+    { idx: 1, col: 1, row: 0, code: "SW", zh: "西南 · 左前" },
+    { idx: 2, col: 2, row: 0, code: "W",  zh: "西 · 正左" },
+    { idx: 3, col: 3, row: 0, code: "NW", zh: "西北 · 左後" },
+    { idx: 4, col: 0, row: 1, code: "N",  zh: "北 · 正後" },
+    { idx: 5, col: 1, row: 1, code: "NE", zh: "東北 · 右後" },
+    { idx: 6, col: 2, row: 1, code: "E",  zh: "東 · 正右" },
+    { idx: 7, col: 3, row: 1, code: "SE", zh: "東南 · 右前" }
+  ];
+
+
+  // Grounded Drive assets from 99_全書共享素材庫 (embedded via build script)
+  const INITIAL_LAYERS = [
+    {
+      id: "bg_street",
+      name: "灰霧帶酸雨街景與永晝塔天幕",
+      filename: "場景設定_灰霧帶酸雨街景與永晝塔天幕.jpg",
+      folder: "02_核心場景圖_Locations",
+      category: "bg",
+      origSize: "2720 × 1530",
+      driveId: "1Nj-3rVyna-jar9QQYn4ysb3dNXbxY4Dy",
+      src: driveImgUrl("1Nj-3rVyna-jar9QQYn4ysb3dNXbxY4Dy", 2048),
+      visible: true, opacity: 100, scale: 100, x: 50, y: 50, flipX: false, blend: "normal"
+    },
+    {
+      id: "bg_vault",
+      name: "永晝塔底層時間金庫",
+      filename: "場景設定_永晝塔底層時間金庫.jpg",
+      folder: "02_核心場景圖_Locations",
+      category: "bg",
+      origSize: "2720 × 1530",
+      driveId: "1fRKy9vH1uI7kLXctG7eXqKIz78dVie0y",
+      src: driveImgUrl("1fRKy9vH1uI7kLXctG7eXqKIz78dVie0y", 2048),
+      visible: false, opacity: 100, scale: 100, x: 50, y: 50, flipX: false, blend: "normal"
+    },
+    {
+      id: "bg_hospital",
+      name: "初代醫院",
+      filename: "場景設定_初代醫院.jpg",
+      folder: "02_核心場景圖_Locations",
+      category: "bg",
+      origSize: "2720 × 1530",
+      driveId: "1UgM12Z6tlnm6sq6vfjRO6qa-Q5DOQsBh",
+      src: driveImgUrl("1UgM12Z6tlnm6sq6vfjRO6qa-Q5DOQsBh", 2048),
+      visible: false, opacity: 100, scale: 100, x: 50, y: 50, flipX: false, blend: "normal"
+    },
+    {
+      id: "bg_faraday",
+      name: "地下法拉第籠工作間",
+      filename: "分鏡參考_第2章_地下法拉第籠工作間.jpg",
+      folder: "02_核心場景圖_Locations",
+      category: "bg",
+      origSize: "2720 × 1530",
+      driveId: "1RG56eokasZojtAawwBFshY0kskr85bvK",
+      src: driveImgUrl("1RG56eokasZojtAawwBFshY0kskr85bvK", 2048),
+      visible: false, opacity: 100, scale: 100, x: 50, y: 50, flipX: false, blend: "normal"
+    },
+    {
+      id: "bg_watchshop",
+      name: "恆時老鐘錶行外觀",
+      filename: "分鏡參考_第2章_恆時老鐘錶行外觀.jpg",
+      folder: "02_核心場景圖_Locations",
+      category: "bg",
+      origSize: "2720 × 1530",
+      driveId: "1yjkdAu57CVlbrPn_5lDOV0bABKqRw5tw",
+      src: driveImgUrl("1yjkdAu57CVlbrPn_5lDOV0bABKqRw5tw", 2048),
+      visible: false, opacity: 100, scale: 100, x: 50, y: 50, flipX: false, blend: "normal"
+    },
+    {
+      id: "layer_gumingyuan",
+      name: "顧明遠（冷峻威嚴）",
+      filename: "角色層_顧明遠_冷峻威嚴_透明PNG.png",
+      folder: "05_透明去背元件層_PNG_Layers",
+      category: "char",
+      origSize: "1080 × 1440 RGBA",
+      driveId: "12SGXikOqJ4nFLqBlkJqIletxeIae2qQa",
+      src: driveImgUrl("12SGXikOqJ4nFLqBlkJqIletxeIae2qQa", 2048),
+      visible: false, opacity: 100, scale: 86, x: 64, y: 58, flipX: false, blend: "normal"
+    },
+    {
+      id: "layer_sweeper",
+      name: "銀行清道夫裝甲兵",
+      filename: "角色層_銀行清道夫裝甲兵_透明PNG.png",
+      folder: "05_透明去背元件層_PNG_Layers",
+      category: "char",
+      origSize: "1080 × 1440 RGBA",
+      driveId: "1eHnf3cXCPdHTs7mrvDc7LAK0jT-0k2-n",
+      src: driveImgUrl("1eHnf3cXCPdHTs7mrvDc7LAK0jT-0k2-n", 2048),
+      visible: false, opacity: 100, scale: 86, x: 82, y: 58, flipX: false, blend: "normal"
+    },
+    {
+      id: "layer_linshuyu",
+      name: "林書語（冷靜警戒）",
+      filename: "角色層_林書語_冷靜警戒_透明PNG.png",
+      folder: "05_透明去背元件層_PNG_Layers",
+      category: "char",
+      origSize: "1080 × 1440 RGBA",
+      driveId: "1Fbbq6lDmw_OtcCuD2l_6jdQkX0rvseak",
+      src: driveImgUrl("1Fbbq6lDmw_OtcCuD2l_6jdQkX0rvseak", 2048),
+      visible: false, opacity: 100, scale: 84, x: 68, y: 58, flipX: false, blend: "normal"
+    },
+    {
+      id: "layer_luchen",
+      name: "陸沉（防備警戒）",
+      filename: "角色層_陸沉_防備警戒_透明PNG.png",
+      folder: "05_透明去背元件層_PNG_Layers",
+      category: "char",
+      origSize: "1080 × 1440 RGBA",
+      driveId: "1lGOkyjn9b-PNw2ubaTgRQp3O6D7dQRXy",
+      src: driveImgUrl("1lGOkyjn9b-PNw2ubaTgRQp3O6D7dQRXy", 2048),
+      visible: true, opacity: 100, scale: 84, x: 77, y: 58, flipX: false, blend: "normal"
+    },
+    {
+      id: "layer_linyan",
+      name: "林硯（戰鬥警戒）",
+      filename: "角色層_林硯_戰鬥警戒_透明PNG.png",
+      folder: "05_透明去背元件層_PNG_Layers",
+      category: "char",
+      origSize: "1080 × 1440 RGBA",
+      driveId: "1OSNe4s3kG8JTSsIEyKSTCSXrc2hPWqm-",
+      src: driveImgUrl("1OSNe4s3kG8JTSsIEyKSTCSXrc2hPWqm-", 2048),
+      visible: true, opacity: 100, scale: 84, x: 24, y: 58, flipX: false, blend: "normal"
+    },
+    {
+      id: "layer_suwei",
+      name: "蘇微（舉槍對峙）",
+      filename: "角色層_蘇微_舉槍對峙_透明PNG.png",
+      folder: "05_透明去背元件層_PNG_Layers",
+      category: "char",
+      origSize: "1080 × 1440 RGBA",
+      driveId: "11B1i-90RrEJcSaOnm6YsNXWm7tlWBqSK",
+      src: driveImgUrl("11B1i-90RrEJcSaOnm6YsNXWm7tlWBqSK", 2048),
+      visible: true, opacity: 100, scale: 84, x: 50, y: 57, flipX: false, blend: "normal"
+    },
+    {
+      id: "layer_prop_hourglass",
+      name: "離線金鑰與靜止沙漏投影",
+      filename: "道具層_離線金鑰與靜止沙漏投影_透明PNG.png",
+      folder: "05_透明去背元件層_PNG_Layers",
+      category: "prop",
+      origSize: "1280 × 1280 RGBA",
+      driveId: "1TM73XI5_AWjHJffbA4q8T9R-BS7lnvGg",
+      src: driveImgUrl("1TM73XI5_AWjHJffbA4q8T9R-BS7lnvGg", 2048),
+      visible: true, opacity: 96, scale: 46, x: 50, y: 74, flipX: false, blend: "normal"
+    }
+  ];
+
+  const PRESETS = [
+    {
+      id: "street_standoff",
+      label: "灰霧街景對峙",
+      active: {
+        bg_street: { visible: true },
+        layer_linyan: { visible: true, x: 24, y: 58, scale: 84, flipX: false },
+        layer_suwei: { visible: true, x: 50, y: 57, scale: 84, flipX: false },
+        layer_luchen: { visible: true, x: 77, y: 58, scale: 84, flipX: false },
+        layer_prop_hourglass: { visible: true, x: 50, y: 74, scale: 46 }
+      }
+    },
+    {
+      id: "vault_purge",
+      label: "時間金庫肅清",
+      active: {
+        bg_vault: { visible: true },
+        layer_linyan: { visible: true, x: 22, y: 59, scale: 84, flipX: false },
+        layer_gumingyuan: { visible: true, x: 58, y: 57, scale: 86, flipX: false },
+        layer_sweeper: { visible: true, x: 82, y: 58, scale: 86, flipX: false }
+      }
+    },
+    {
+      id: "faraday_talk",
+      label: "法拉第籠密談",
+      active: {
+        bg_faraday: { visible: true },
+        layer_linyan: { visible: true, x: 30, y: 58, scale: 84, flipX: false },
+        layer_linshuyu: { visible: true, x: 70, y: 58, scale: 84, flipX: false },
+        layer_prop_hourglass: { visible: true, x: 50, y: 72, scale: 48 }
+      }
+    },
+    {
+      id: "all_cast",
+      label: "全角色展開",
+      active: {
+        bg_watchshop: { visible: true },
+        layer_linyan: { visible: true, x: 12, y: 60, scale: 72, flipX: false },
+        layer_suwei: { visible: true, x: 27, y: 59, scale: 72, flipX: false },
+        layer_linshuyu: { visible: true, x: 42, y: 60, scale: 72, flipX: false },
+        layer_luchen: { visible: true, x: 58, y: 60, scale: 72, flipX: false },
+        layer_gumingyuan: { visible: true, x: 73, y: 59, scale: 74, flipX: false },
+        layer_sweeper: { visible: true, x: 88, y: 59, scale: 74, flipX: false },
+        layer_prop_hourglass: { visible: true, x: 50, y: 80, scale: 36 }
+      }
+    }
+  ];
+
+  const CAT_LABELS = { all: "全部", bg: "背景層", char: "角色層", prop: "道具層" };
+
+  // Application State
+  const state = {
+    layers: INITIAL_LAYERS.map(l => ({ ...l })),
+    selectedId: "layer_suwei",
+    soloId: null,
+    mode: "exploded", // exploded | composite | grid
+    filter: "all",
+    backdrop: "checker", // checker | dark | green
+    activePreset: "street_standoff",
+    // Exploded view parameters
+    explodeSpacing: 64,
+    explodeTilt: 32,
+    showExplodeLabels: true,
+    // Composite view parameters
+    zoom: 100,
+    showGuides: true,
+    // Grid view parameters
+    gridOnlyVisible: false,
+    // 8-Dir viewer state
+    dir8Id: "8dir_linyan",
+    dir8Index: 0,
+    dir8Spinning: false,
+    dir8SpinMs: 320
+  };
+
+  // DOM References
+  const el = {
+    presetGrid: document.getElementById("presetGrid"),
+    filterBar: document.getElementById("filterBar"),
+    layerList: document.getElementById("layerList"),
+    visibleCount: document.getElementById("visibleCount"),
+    modeControls: document.getElementById("modeControls"),
+    stageViewport: document.getElementById("stageViewport"),
+    inspectorBody: document.getElementById("inspectorBody"),
+    inspectorZBadge: document.getElementById("inspectorZBadge"),
+    fileInput: document.getElementById("fileInput"),
+    toast: document.getElementById("toast"),
+    panelLayers: document.getElementById("panelLayers"),
+    panelInspector: document.getElementById("panelInspector"),
+    mobTabLayers: document.getElementById("mobTabLayers"),
+    mobTabInspector: document.getElementById("mobTabInspector")
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.toast.classList.remove("show"), 2400);
+  }
+
+  function isLayerEffectivelyVisible(layer) {
+    if (state.soloId) return layer.id === state.soloId;
+    return layer.visible;
+  }
+
+  function getBackdropClass() {
+    if (state.backdrop === "dark") return "dark-bg";
+    if (state.backdrop === "green") return "green-bg";
+    return "checker-bg";
+  }
+
+  function getSelectedLayer() {
+    return state.layers.find(l => l.id === state.selectedId) || state.layers[0] || null;
+  }
+
+  function applyPreset(presetId) {
+    const preset = PRESETS.find(p => p.id === presetId);
+    if (!preset) return;
+    state.soloId = null;
+    state.activePreset = presetId;
+    state.layers.forEach(l => {
+      if (l.custom) return;
+      const cfg = preset.active[l.id];
+      if (cfg) {
+        l.visible = true;
+        if (cfg.x !== undefined) l.x = cfg.x;
+        if (cfg.y !== undefined) l.y = cfg.y;
+        if (cfg.scale !== undefined) l.scale = cfg.scale;
+        if (cfg.flipX !== undefined) l.flipX = cfg.flipX;
+      } else {
+        l.visible = false;
+      }
+    });
+  
+  let dir8Timer = null;
+  function syncDir8Spin() {
+    clearInterval(dir8Timer);
+    if (state.dir8Spinning && state.mode === "dir8") {
+      dir8Timer = setInterval(() => {
+        state.dir8Index = (state.dir8Index + 1) % 8;
+        renderStage();
+      }, state.dir8SpinMs);
+    }
+  }
+
+  el.stageViewport.addEventListener("click", e => {
+    const itemBtn = e.target.closest("[data-dir8-item]");
+    if (itemBtn) {
+      state.dir8Id = itemBtn.dataset.dir8Item;
+      renderStage();
+      return;
+    }
+    const idxBtn = e.target.closest("[data-dir8-idx]");
+    if (idxBtn) {
+      state.dir8Index = Number(idxBtn.dataset.dir8Idx);
+      renderStage();
+      return;
+    }
+    if (e.target.closest("[data-dir8-spin]")) {
+      state.dir8Spinning = !state.dir8Spinning;
+      renderModeControls();
+      renderStage();
+      syncDir8Spin();
+      return;
+    }
+  });
+
+  el.modeControls.addEventListener("click", e => {
+    if (e.target.id === "btnDir8Spin") {
+      state.dir8Spinning = !state.dir8Spinning;
+      renderModeControls();
+      renderStage();
+      syncDir8Spin();
+    }
+  });
+  el.modeControls.addEventListener("input", e => {
+    if (e.target.id === "ctrlDir8Speed") {
+      state.dir8SpinMs = Number(e.target.value);
+      e.target.nextElementSibling.textContent = state.dir8SpinMs + "ms";
+      syncDir8Spin();
+    }
+  });
+
+  window.addEventListener("keydown", e => {
+    if (state.mode !== "dir8") return;
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k === "arrowleft" || k === "a") { e.preventDefault(); state.dir8Index = (state.dir8Index + 7) % 8; renderStage(); }
+    else if (k === "arrowright" || k === "d") { e.preventDefault(); state.dir8Index = (state.dir8Index + 1) % 8; renderStage(); }
+    else if (k === "arrowup" || k === "w") { e.preventDefault(); state.dir8Index = 4; renderStage(); }
+    else if (k === "arrowdown" || k === "s") { e.preventDefault(); state.dir8Index = 0; renderStage(); }
+  });
+
+  renderAll();
+    showToast("已套用場景預設：" + preset.label);
+  }
+
+  function resetAll() {
+    state.layers = INITIAL_LAYERS.map(l => ({ ...l }));
+    state.soloId = null;
+    state.selectedId = "layer_suwei";
+    state.activePreset = "street_standoff";
+    state.explodeSpacing = 64;
+    state.explodeTilt = 32;
+    state.zoom = 100;
+    renderAll();
+    showToast("已重設所有圖層與預設狀態");
+  }
+
+  function moveLayer(id, dir) {
+    // dir = +1 moves toward top (higher index in array), -1 moves toward bottom
+    const idx = state.layers.findIndex(l => l.id === id);
+    if (idx < 0) return;
+    const target = idx + dir;
+    if (target < 0 || target >= state.layers.length) return;
+    const tmp = state.layers[idx];
+    state.layers[idx] = state.layers[target];
+    state.layers[target] = tmp;
+    renderAll();
+  }
+
+  function renderPresets() {
+    el.presetGrid.innerHTML = PRESETS.map(p =>
+      `<button class="preset-btn ${state.activePreset === p.id ? "active" : ""}" data-preset="${p.id}">${p.label}</button>`
+    ).join("");
+  }
+
+  function renderFilters() {
+    const counts = {
+      all: state.layers.length,
+      bg: state.layers.filter(l => l.category === "bg").length,
+      char: state.layers.filter(l => l.category === "char").length,
+      prop: state.layers.filter(l => l.category === "prop").length
+    };
+    el.filterBar.innerHTML = ["all", "bg", "char", "prop"].map(cat =>
+      `<button class="pill ${state.filter === cat ? "active" : ""}" data-filter="${cat}">${CAT_LABELS[cat]} (${counts[cat]})</button>`
+    ).join("");
+  }
+
+  function renderLayerList() {
+    const visCount = state.layers.filter(isLayerEffectivelyVisible).length;
+    el.visibleCount.textContent = `顯示中 ${visCount} / ${state.layers.length}`;
+
+    // Display highest Z-index at the top of the panel
+    const reversed = [...state.layers].reverse();
+    const filtered = state.filter === "all" ? reversed : reversed.filter(l => l.category === state.filter);
+
+    el.layerList.innerHTML = filtered.map(layer => {
+      const zIdx = state.layers.findIndex(l => l.id === layer.id);
+      const effVis = isLayerEffectivelyVisible(layer);
+      const isSel = layer.id === state.selectedId;
+      const isSolo = state.soloId === layer.id;
+      const tagClass = layer.category === "bg" ? "tag-bg" : (layer.category === "prop" ? "tag-prop" : "tag-char");
+      const tagText = CAT_LABELS[layer.category] || "圖層";
+      return `
+        <div class="layer-item ${isSel ? "selected" : ""} ${effVis ? "" : "hidden-layer"}" data-layer-id="${layer.id}">
+          <div class="layer-thumb checker-bg"><img src="${layer.src}" alt="${layer.name}"></div>
+          <div class="layer-meta">
+            <div class="layer-name" title="${layer.filename}">${layer.name}</div>
+            <div class="layer-tags">
+              <span class="tag ${tagClass}">${tagText}</span>
+              <span>Z${zIdx}</span>
+              <span>${layer.opacity}%</span>
+            </div>
+          </div>
+          <div class="layer-ctrls">
+            <button class="icon-btn ${isSolo ? "active-solo" : ""}" data-act="solo" data-id="${layer.id}" title="獨顯此圖層 (Solo)">S</button>
+            <button class="icon-btn" data-act="up" data-id="${layer.id}" title="上移圖層">▲</button>
+            <button class="icon-btn" data-act="down" data-id="${layer.id}" title="下移圖層">▼</button>
+            <button class="icon-btn ${effVis ? "active-eye" : ""}" data-act="eye" data-id="${layer.id}" title="顯示 / 隱藏">
+              ${effVis ? "●" : "○"}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderModeControls() {
+    if (state.mode === "exploded") {
+      el.modeControls.innerHTML = `
+        <label class="ctrl-inline">層距
+          <input type="range" id="ctrlExplodeSpacing" min="0" max="120" value="${state.explodeSpacing}">
+          <strong>${state.explodeSpacing}px</strong>
+        </label>
+        <label class="ctrl-inline">傾角
+          <input type="range" id="ctrlExplodeTilt" min="0" max="55" value="${state.explodeTilt}">
+          <strong>${state.explodeTilt}°</strong>
+        </label>
+        <label class="ctrl-inline" style="cursor:pointer;">
+          <input type="checkbox" id="ctrlExplodeLabels" ${state.showExplodeLabels ? "checked" : ""}> 顯示圖層標籤
+        </label>
+      `;
+    } else if (state.mode === "composite") {
+      el.modeControls.innerHTML = `
+        <button class="btn btn-sm" id="btnZoomOut">-</button>
+        <span style="font-size:11px;font-weight:700;min-width:42px;text-align:center;">${state.zoom}%</span>
+        <button class="btn btn-sm" id="btnZoomIn">+</button>
+        <button class="btn btn-sm" id="btnZoomReset">100%</button>
+        <label class="ctrl-inline" style="cursor:pointer;">
+          <input type="checkbox" id="ctrlGuides" ${state.showGuides ? "checked" : ""}> 選取框
+        </label>
+      `;
+    } else if (state.mode === "dir8") {
+      el.modeControls.innerHTML = `
+        <button class="btn btn-sm ${state.dir8Spinning ? "btn-primary" : ""}" id="btnDir8Spin">${state.dir8Spinning ? "停止旋轉" : "自動 360° 旋轉"}</button>
+        <label class="ctrl-inline">轉速
+          <input type="range" id="ctrlDir8Speed" min="120" max="800" step="20" value="${state.dir8SpinMs}">
+          <strong>${state.dir8SpinMs}ms</strong>
+        </label>
+        <span style="font-size:11px;color:var(--muted);">支援方向鍵 / WASD 切換八方</span>
+      `;
+    } else {
+      el.modeControls.innerHTML = `
+        <label class="ctrl-inline" style="cursor:pointer;">
+          <input type="checkbox" id="ctrlGridOnlyVis" ${state.gridOnlyVisible ? "checked" : ""}> 僅顯示已啟用圖層
+        </label>
+      `;
+    }
+  }
+
+  function buildLayerImgStyle(layer) {
+    const flip = layer.flipX ? "scaleX(-1)" : "scaleX(1)";
+    if (layer.category === "bg") {
+      return `opacity:${layer.opacity / 100};mix-blend-mode:${layer.blend};transform:${flip};`;
+    }
+    return `
+      left:${layer.x}%;
+      top:${layer.y}%;
+      height:${layer.scale}%;
+      opacity:${layer.opacity / 100};
+      mix-blend-mode:${layer.blend};
+      transform:translate(-50%, -50%) ${flip};
+    `;
+  }
+
+  function renderStage() {
+    const bgClass = getBackdropClass();
+    const visibleLayers = state.layers.filter(isLayerEffectivelyVisible);
+
+    if (state.mode === "exploded") {
+      if (visibleLayers.length === 0) {
+        el.stageViewport.innerHTML = `<div style="color:var(--muted);text-align:center;">目前沒有顯示中的圖層，請從左側開啟任意圖層。</div>`;
+        return;
+      }
+      const n = visibleLayers.length;
+      const mid = (n - 1) / 2;
+      const tiltY = -state.explodeTilt;
+      const tiltX = Math.round(state.explodeTilt * 0.42);
+      const planesHtml = visibleLayers.map((layer, idx) => {
+        const zOffset = (idx - mid) * state.explodeSpacing;
+        const globalZ = state.layers.findIndex(l => l.id === layer.id);
+        const isSel = layer.id === state.selectedId;
+        const innerStyle = buildLayerImgStyle(layer);
+        const contentHtml = layer.category === "bg"
+          ? `<div class="comp-layer is-bg" style="${innerStyle}"><img src="${layer.src}" alt="${layer.name}"></div>`
+          : `<div class="comp-layer is-fg" style="${innerStyle}"><img src="${layer.src}" alt="${layer.name}"></div>`;
+        const planeBg = layer.category === "bg" ? "background:rgba(15,23,42,0.65);" : "background:rgba(15,23,42,0.12);";
+        return `
+          <div class="exploded-plane ${isSel ? "selected" : ""}" data-select-id="${layer.id}"
+               style="${planeBg} transform: translateZ(${zOffset}px);">
+            <div class="exploded-plane-inner">
+              ${contentHtml}
+              ${state.showExplodeLabels ? `<div class="exploded-label"><span class="z-pill">Z${globalZ}</span><span>${layer.name}</span></div>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      el.stageViewport.innerHTML = `
+        <div class="exploded-scene">
+          <div class="exploded-stack" style="transform: rotateX(${tiltX}deg) rotateY(${tiltY}deg);">
+            ${planesHtml}
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.mode === "composite") {
+      const layersHtml = visibleLayers.map(layer => {
+        const isSel = layer.id === state.selectedId;
+        const globalZ = state.layers.findIndex(l => l.id === layer.id);
+        const cls = layer.category === "bg" ? "is-bg" : "is-fg";
+        const guideCls = state.showGuides ? "show-guide" : "";
+        return `
+          <div class="comp-layer ${cls} ${guideCls} ${isSel ? "selected" : ""}"
+               data-drag-id="${layer.id}"
+               style="${buildLayerImgStyle(layer)}">
+            <img src="${layer.src}" alt="${layer.name}" draggable="false">
+            ${(isSel && state.showGuides) ? `<div class="layer-badge-float">Z${globalZ} · ${layer.name}</div>` : ""}
+          </div>
+        `;
+      }).join("");
+
+      el.stageViewport.innerHTML = `
+        <div class="canvas-frame ${bgClass}" id="canvasFrame" style="transform: scale(${state.zoom / 100});">
+          ${layersHtml || `<div style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);">尚未開啟任何圖層</div>`}
+        </div>
+      `;
+      attachCompositeDrag();
+      return;
+    }
+
+
+    if (state.mode === "dir8") {
+      const item = SPRITES_8DIR.find(s => s.id === state.dir8Id) || SPRITES_8DIR[0];
+      const d = DIR8_META[state.dir8Index] || DIR8_META[0];
+      const url = driveImgUrl(item.driveId, 2048);
+      const posX = (d.col * (100 / 3)).toFixed(4);
+      const posY = (d.row * 100).toFixed(4);
+      const compassLayout = [3, 4, 5, 2, -1, 6, 1, 0, 7];
+
+      el.stageViewport.innerHTML = `
+        <div class="dir8-wrap">
+          <div class="dir8-tabs">
+            ${SPRITES_8DIR.map(s => `
+              <button class="dir8-chip ${s.id === item.id ? "active" : ""}" data-dir8-item="${s.id}">
+                ${s.type === "char" ? "角色" : "道具"} · ${s.name}
+              </button>
+            `).join("")}
+          </div>
+          <div class="dir8-main">
+            <div class="dir8-turntable-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:13px;">${item.name}</strong>
+                <span class="tag tag-char">${d.code} · ${d.zh}</span>
+              </div>
+              <div class="dir8-frame-box ${bgClass}">
+                <div class="dir8-sprite-crop" style="background-image:url('${url}');background-position:${posX}% ${posY}%;"></div>
+              </div>
+              <div class="dir8-compass">
+                ${compassLayout.map(di => {
+                  if (di === -1) {
+                    return `<button class="spin-btn ${state.dir8Spinning ? "spinning" : ""}" data-dir8-spin="1">${state.dir8Spinning ? "暫停" : "360°"}</button>`;
+                  }
+                  const dm = DIR8_META[di];
+                  return `<button class="${di === state.dir8Index ? "active" : ""}" data-dir8-idx="${di}">${dm.code}</button>`;
+                }).join("")}
+              </div>
+              <div style="display:flex;gap:6px;">
+                <a class="btn btn-sm" style="flex:1;justify-content:center;text-decoration:none;" href="https://drive.google.com/file/d/${item.driveId}/view" target="_blank" rel="noopener">開啟雲端原檔</a>
+              </div>
+            </div>
+            <div class="dir8-sheet-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:13px;">完整 4×2 精靈表（2048×1024 · 512×512/格）</strong>
+                <span style="font-size:11px;color:var(--muted);">點擊任一格切換方向</span>
+              </div>
+              <div class="dir8-sheet-preview ${bgClass}">
+                <img src="${url}" alt="${item.name}" crossorigin="anonymous" onerror="window.__driveImgFallback(this, '${item.driveId}')">
+                <div class="dir8-grid-overlay">
+                  ${DIR8_META.map(dm => `
+                    <div class="dir8-grid-cell ${dm.idx === state.dir8Index ? "active" : ""}" data-dir8-idx="${dm.idx}">
+                      <span>${dm.code}</span>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+              <div style="font-size:11px;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                <span>檔名：${item.filename}</span>
+                <span>來源：Google Drive / ${item.folder}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    // Split Grid Mode
+    let list = state.filter === "all" ? [...state.layers] : state.layers.filter(l => l.category === state.filter);
+    if (state.gridOnlyVisible) list = list.filter(isLayerEffectivelyVisible);
+
+    if (list.length === 0) {
+      el.stageViewport.innerHTML = `<div style="color:var(--muted);text-align:center;">此篩選條件下沒有圖層。</div>`;
+      return;
+    }
+
+    el.stageViewport.innerHTML = `
+      <div class="split-grid-wrap">
+        ${list.map(layer => {
+          const zIdx = state.layers.findIndex(l => l.id === layer.id);
+          const effVis = isLayerEffectivelyVisible(layer);
+          const isSel = layer.id === state.selectedId;
+          const isSolo = state.soloId === layer.id;
+          const tagClass = layer.category === "bg" ? "tag-bg" : (layer.category === "prop" ? "tag-prop" : "tag-char");
+          return `
+            <div class="split-card ${isSel ? "selected" : ""} ${effVis ? "" : "is-hidden"}">
+              <div class="split-card-stage ${bgClass}" data-select-id="${layer.id}">
+                <span class="split-card-z">Z${zIdx}</span>
+                <img src="${layer.src}" alt="${layer.name}" style="opacity:${layer.opacity / 100};transform:${layer.flipX ? "scaleX(-1)" : "none"};">
+              </div>
+              <div class="split-card-body">
+                <div class="split-card-title" title="${layer.filename}">${layer.name}</div>
+                <div class="split-card-sub">
+                  <span class="tag ${tagClass}">${CAT_LABELS[layer.category]}</span>
+                  ${layer.origSize}
+                </div>
+                <div class="split-card-actions">
+                  <button class="icon-btn ${effVis ? "active-eye" : ""}" data-act="eye" data-id="${layer.id}" title="顯示/隱藏">${effVis ? "●" : "○"}</button>
+                  <button class="icon-btn ${isSolo ? "active-solo" : ""}" data-act="solo" data-id="${layer.id}" title="獨顯">S</button>
+                  <input type="range" min="0" max="100" value="${layer.opacity}" data-grid-opacity="${layer.id}" aria-label="不透明度">
+                  <span style="font-size:10px;color:var(--muted);min-width:28px;text-align:right;">${layer.opacity}%</span>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function renderInspector() {
+    const layer = getSelectedLayer();
+    if (!layer) {
+      el.inspectorZBadge.textContent = "";
+      el.inspectorBody.innerHTML = `<div style="color:var(--muted);">請選擇一個圖層以調整屬性。</div>`;
+      return;
+    }
+    const zIdx = state.layers.findIndex(l => l.id === layer.id);
+    const effVis = isLayerEffectivelyVisible(layer);
+    const isSolo = state.soloId === layer.id;
+    el.inspectorZBadge.textContent = `Z${zIdx}`;
+
+    el.inspectorBody.innerHTML = `
+      <div class="inspector-preview ${getBackdropClass()}">
+        <img src="${layer.src}" alt="${layer.name}" style="opacity:${layer.opacity/100};transform:${layer.flipX ? "scaleX(-1)" : "none"};">
+      </div>
+
+      <div class="info-box">
+        <div class="info-row"><span>圖層名稱</span><span>${layer.name}</span></div>
+        <div class="info-row"><span>原始檔名</span><span>${layer.filename}</span></div>
+        <div class="info-row"><span>雲端資料夾</span><span>${layer.folder}</span></div>
+        <div class="info-row"><span>解析度</span><span>${layer.origSize}</span></div>
+      </div>
+
+      <div class="toggle-row">
+        <button class="btn ${effVis ? "btn-primary" : ""}" id="inspToggleVis">${effVis ? "狀態：顯示中" : "狀態：已隱藏"}</button>
+        <button class="btn ${isSolo ? "btn-primary" : ""}" id="inspToggleSolo">${isSolo ? "取消獨顯" : "獨顯單層 (S)"}</button>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>不透明度 Opacity</span><strong id="valOpacity">${layer.opacity}%</strong></div>
+        <input type="range" id="inpOpacity" min="0" max="100" value="${layer.opacity}">
+      </div>
+
+      ${layer.category !== "bg" ? `
+      <div class="control-group">
+        <div class="control-label"><span>縮放比例 Scale</span><strong id="valScale">${layer.scale}%</strong></div>
+        <input type="range" id="inpScale" min="20" max="160" value="${layer.scale}">
+      </div>
+      <div class="control-group">
+        <div class="control-label"><span>水平位置 X</span><strong id="valX">${Math.round(layer.x)}%</strong></div>
+        <input type="range" id="inpX" min="0" max="100" value="${layer.x}">
+      </div>
+      <div class="control-group">
+        <div class="control-label"><span>垂直位置 Y</span><strong id="valY">${Math.round(layer.y)}%</strong></div>
+        <input type="range" id="inpY" min="0" max="100" value="${layer.y}">
+      </div>
+      ` : ""}
+
+      <div class="control-group">
+        <div class="control-label"><span>混合模式 Blend Mode</span></div>
+        <select id="inpBlend">
+          ${["normal", "screen", "multiply", "overlay", "lighten"].map(m =>
+            `<option value="${m}" ${layer.blend === m ? "selected" : ""}>${m}</option>`
+          ).join("")}
+        </select>
+      </div>
+
+      <div class="toggle-row">
+        <button class="btn ${layer.flipX ? "btn-primary" : ""}" id="inspFlipX">水平翻轉：${layer.flipX ? "開" : "關"}</button>
+        <button class="btn" id="inspResetLayer">重設此層</button>
+      </div>
+
+      ${layer.custom ? `<button class="btn btn-danger" style="width:100%;justify-content:center;" id="inspDeleteLayer">移除自訂圖層</button>` : ""}
+    `;
+  }
+
+  function renderAll() {
+    renderPresets();
+    renderFilters();
+    renderLayerList();
+    renderModeControls();
+    renderStage();
+    renderInspector();
+  }
+
+  // Drag-to-reposition in 2D Composite Mode
+  function attachCompositeDrag() {
+    const frame = document.getElementById("canvasFrame");
+    if (!frame) return;
+    let dragging = null;
+
+    frame.addEventListener("pointerdown", e => {
+      const target = e.target.closest("[data-drag-id]");
+      if (!target) return;
+      const id = target.getAttribute("data-drag-id");
+      const layer = state.layers.find(l => l.id === id);
+      if (!layer) return;
+      state.selectedId = id;
+      if (layer.category === "bg") {
+        renderLayerList();
+        renderInspector();
+        renderStage();
+        return;
+      }
+      const rect = frame.getBoundingClientRect();
+      dragging = {
+        layer,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: layer.x,
+        origY: layer.y,
+        width: rect.width,
+        height: rect.height
+      };
+      target.setPointerCapture(e.pointerId);
+      renderLayerList();
+      renderInspector();
+    });
+
+    frame.addEventListener("pointermove", e => {
+      if (!dragging) return;
+      const dx = ((e.clientX - dragging.startX) / dragging.width) * 100;
+      const dy = ((e.clientY - dragging.startY) / dragging.height) * 100;
+      dragging.layer.x = Math.max(0, Math.min(100, +(dragging.origX + dx).toFixed(1)));
+      dragging.layer.y = Math.max(0, Math.min(100, +(dragging.origY + dy).toFixed(1)));
+      const node = frame.querySelector(`[data-drag-id="${dragging.layer.id}"]`);
+      if (node) {
+        node.style.left = dragging.layer.x + "%";
+        node.style.top = dragging.layer.y + "%";
+      }
+      const inpX = document.getElementById("inpX");
+      const inpY = document.getElementById("inpY");
+      const valX = document.getElementById("valX");
+      const valY = document.getElementById("valY");
+      if (inpX) inpX.value = dragging.layer.x;
+      if (inpY) inpY.value = dragging.layer.y;
+      if (valX) valX.textContent = Math.round(dragging.layer.x) + "%";
+      if (valY) valY.textContent = Math.round(dragging.layer.y) + "%";
+    });
+
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = null;
+      renderStage();
+    };
+    frame.addEventListener("pointerup", endDrag);
+    frame.addEventListener("pointercancel", endDrag);
+  }
+
+  // Export Composite PNG
+  async function exportCompositePNG() {
+    const visible = state.layers.filter(isLayerEffectivelyVisible);
+    if (visible.length === 0) {
+      showToast("沒有可匯出的顯示中圖層");
+      return;
+    }
+    const W = 1280, H = 720;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+
+    if (state.backdrop === "dark") {
+      ctx.fillStyle = "#070a10";
+      ctx.fillRect(0, 0, W, H);
+    } else if (state.backdrop === "green") {
+      ctx.fillStyle = "#00b140";
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    for (const layer of visible) {
+      const img = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.crossOrigin = "anonymous";
+        im.onload = () => resolve(im);
+        im.onerror = () => {
+          if (layer.driveId && !im.dataset?.fb) {
+            im.dataset = { fb: "1" };
+            im.src = driveFallbackUrl(layer.driveId, 2048);
+          } else reject(new Error("Image load failed"));
+        };
+        im.src = layer.src;
+      });
+      ctx.save();
+      ctx.globalAlpha = layer.opacity / 100;
+      ctx.globalCompositeOperation = layer.blend === "normal" ? "source-over" : layer.blend;
+
+      if (layer.category === "bg") {
+        if (layer.flipX) {
+          ctx.translate(W, 0);
+          ctx.scale(-1, 1);
+        }
+        // cover fit
+        const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+        const dw = img.naturalWidth * scale;
+        const dh = img.naturalHeight * scale;
+        ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      } else {
+        const dh = H * (layer.scale / 100);
+        const dw = dh * (img.naturalWidth / img.naturalHeight);
+        const cx = W * (layer.x / 100);
+        const cy = H * (layer.y / 100);
+        ctx.translate(cx, cy);
+        if (layer.flipX) ctx.scale(-1, 1);
+        ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      }
+      ctx.restore();
+    }
+
+    const link = document.createElement("a");
+    link.download = "time_creditors_2d_composite.png";
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+    showToast("已匯出 1280×720 合成圖檔！");
+  }
+
+  // Import local image files as new transparent layers
+  function importFiles(fileList) {
+    const files = Array.from(fileList || []).filter(f => f.type.startsWith("image/"));
+    if (files.length === 0) return;
+    files.forEach((file, idx) => {
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const dataUrl = ev.target.result;
+        const probe = new Image();
+        probe.onload = () => {
+          const newId = "custom_" + Date.now() + "_" + idx;
+          state.layers.push({
+            id: newId,
+            name: file.name.replace(/\.[^.]+$/, ""),
+            filename: file.name,
+            folder: "本機匯入圖檔",
+            category: "char",
+            origSize: `${probe.naturalWidth} × ${probe.naturalHeight}`,
+            src: dataUrl,
+            visible: true,
+            opacity: 100,
+            scale: 75,
+            x: 50,
+            y: 55,
+            flipX: false,
+            blend: "normal",
+            custom: true
+          });
+          state.selectedId = newId;
+          state.soloId = null;
+          renderAll();
+          showToast("已匯入新圖層：" + file.name);
+        };
+        probe.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Event Wiring
+  document.querySelectorAll(".mode-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.mode = btn.dataset.mode;
+      document.querySelectorAll(".mode-btn").forEach(b => {
+        const active = b.dataset.mode === state.mode;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderModeControls();
+      renderStage();
+    });
+  });
+
+  document.querySelectorAll("[data-backdrop]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.backdrop = btn.dataset.backdrop;
+      document.querySelectorAll("[data-backdrop]").forEach(b => b.classList.toggle("active", b.dataset.backdrop === state.backdrop));
+      renderStage();
+      renderInspector();
+    });
+  });
+
+  document.getElementById("btnResetAll").addEventListener("click", resetAll);
+  document.getElementById("btnImport").addEventListener("click", () => el.fileInput.click());
+  el.fileInput.addEventListener("change", e => {
+    importFiles(e.target.files);
+    e.target.value = "";
+  });
+  document.getElementById("btnExport").addEventListener("click", exportCompositePNG);
+
+  // Drag and drop on stage
+  el.stageViewport.addEventListener("dragover", e => {
+    e.preventDefault();
+    el.stageViewport.classList.add("drag-over");
+  });
+  el.stageViewport.addEventListener("dragleave", () => el.stageViewport.classList.remove("drag-over"));
+  el.stageViewport.addEventListener("drop", e => {
+    e.preventDefault();
+    el.stageViewport.classList.remove("drag-over");
+    importFiles(e.dataTransfer.files);
+  });
+
+  // Preset clicks
+  el.presetGrid.addEventListener("click", e => {
+    const btn = e.target.closest("[data-preset]");
+    if (btn) applyPreset(btn.dataset.preset);
+  });
+
+  // Filter clicks
+  el.filterBar.addEventListener("click", e => {
+    const btn = e.target.closest("[data-filter]");
+    if (!btn) return;
+    state.filter = btn.dataset.filter;
+    renderFilters();
+    renderLayerList();
+    if (state.mode === "grid") renderStage();
+  });
+
+  // Delegated actions for layer list & grid cards
+  function handleLayerAction(e) {
+    const actBtn = e.target.closest("[data-act]");
+    if (actBtn) {
+      e.stopPropagation();
+      const act = actBtn.dataset.act;
+      const id = actBtn.dataset.id;
+      const layer = state.layers.find(l => l.id === id);
+      if (!layer) return;
+      if (act === "eye") {
+        if (state.soloId) state.soloId = null;
+        layer.visible = !layer.visible;
+        renderAll();
+      } else if (act === "solo") {
+        state.soloId = state.soloId === id ? null : id;
+        state.selectedId = id;
+        renderAll();
+        showToast(state.soloId ? "獨顯圖層：" + layer.name : "已解除獨顯");
+      } else if (act === "up") {
+        moveLayer(id, 1);
+      } else if (act === "down") {
+        moveLayer(id, -1);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  el.layerList.addEventListener("click", e => {
+    if (handleLayerAction(e)) return;
+    const item = e.target.closest("[data-layer-id]");
+    if (item) {
+      state.selectedId = item.dataset.layerId;
+      renderAll();
+    }
+  });
+
+  el.stageViewport.addEventListener("click", e => {
+    if (handleLayerAction(e)) return;
+    const sel = e.target.closest("[data-select-id]");
+    if (sel) {
+      state.selectedId = sel.dataset.selectId;
+      renderAll();
+    }
+  });
+
+  el.stageViewport.addEventListener("input", e => {
+    const id = e.target.getAttribute("data-grid-opacity");
+    if (!id) return;
+    const layer = state.layers.find(l => l.id === id);
+    if (!layer) return;
+    layer.opacity = Number(e.target.value);
+    const card = e.target.closest(".split-card");
+    if (card) {
+      const img = card.querySelector("img");
+      const val = e.target.nextElementSibling;
+      if (img) img.style.opacity = layer.opacity / 100;
+      if (val) val.textContent = layer.opacity + "%";
+    }
+    renderLayerList();
+    if (state.selectedId === id) renderInspector();
+  });
+
+  // Mode toolbar delegated events
+  el.modeControls.addEventListener("input", e => {
+    if (e.target.id === "ctrlExplodeSpacing") {
+      state.explodeSpacing = Number(e.target.value);
+      e.target.nextElementSibling.textContent = state.explodeSpacing + "px";
+      renderStage();
+    } else if (e.target.id === "ctrlExplodeTilt") {
+      state.explodeTilt = Number(e.target.value);
+      e.target.nextElementSibling.textContent = state.explodeTilt + "°";
+      renderStage();
+    }
+  });
+  el.modeControls.addEventListener("change", e => {
+    if (e.target.id === "ctrlExplodeLabels") {
+      state.showExplodeLabels = e.target.checked;
+      renderStage();
+    } else if (e.target.id === "ctrlGuides") {
+      state.showGuides = e.target.checked;
+      renderStage();
+    } else if (e.target.id === "ctrlGridOnlyVis") {
+      state.gridOnlyVisible = e.target.checked;
+      renderStage();
+    }
+  });
+  el.modeControls.addEventListener("click", e => {
+    if (e.target.id === "btnZoomIn") {
+      state.zoom = Math.min(200, state.zoom + 15);
+      renderModeControls();
+      renderStage();
+    } else if (e.target.id === "btnZoomOut") {
+      state.zoom = Math.max(50, state.zoom - 15);
+      renderModeControls();
+      renderStage();
+    } else if (e.target.id === "btnZoomReset") {
+      state.zoom = 100;
+      renderModeControls();
+      renderStage();
+    }
+  });
+
+  // Inspector delegated events
+  el.inspectorBody.addEventListener("input", e => {
+    const layer = getSelectedLayer();
+    if (!layer) return;
+    if (e.target.id === "inpOpacity") {
+      layer.opacity = Number(e.target.value);
+      document.getElementById("valOpacity").textContent = layer.opacity + "%";
+      renderStage();
+      renderLayerList();
+    } else if (e.target.id === "inpScale") {
+      layer.scale = Number(e.target.value);
+      document.getElementById("valScale").textContent = layer.scale + "%";
+      renderStage();
+    } else if (e.target.id === "inpX") {
+      layer.x = Number(e.target.value);
+      document.getElementById("valX").textContent = Math.round(layer.x) + "%";
+      renderStage();
+    } else if (e.target.id === "inpY") {
+      layer.y = Number(e.target.value);
+      document.getElementById("valY").textContent = Math.round(layer.y) + "%";
+      renderStage();
+    }
+  });
+
+  el.inspectorBody.addEventListener("change", e => {
+    const layer = getSelectedLayer();
+    if (!layer) return;
+    if (e.target.id === "inpBlend") {
+      layer.blend = e.target.value;
+      renderStage();
+    }
+  });
+
+  el.inspectorBody.addEventListener("click", e => {
+    const layer = getSelectedLayer();
+    if (!layer) return;
+    if (e.target.id === "inspToggleVis") {
+      if (state.soloId) state.soloId = null;
+      layer.visible = !layer.visible;
+      renderAll();
+    } else if (e.target.id === "inspToggleSolo") {
+      state.soloId = state.soloId === layer.id ? null : layer.id;
+      renderAll();
+    } else if (e.target.id === "inspFlipX") {
+      layer.flipX = !layer.flipX;
+      renderAll();
+    } else if (e.target.id === "inspResetLayer") {
+      const orig = INITIAL_LAYERS.find(l => l.id === layer.id);
+      if (orig) {
+        Object.assign(layer, { opacity: orig.opacity, scale: orig.scale, x: orig.x, y: orig.y, flipX: orig.flipX, blend: orig.blend });
+      } else {
+        Object.assign(layer, { opacity: 100, scale: 75, x: 50, y: 55, flipX: false, blend: "normal" });
+      }
+      renderAll();
+      showToast("已重設圖層參數");
+    } else if (e.target.id === "inspDeleteLayer" && layer.custom) {
+      state.layers = state.layers.filter(l => l.id !== layer.id);
+      if (state.soloId === layer.id) state.soloId = null;
+      state.selectedId = state.layers[0] ? state.layers[0].id : null;
+      renderAll();
+      showToast("已移除自訂圖層");
+    }
+  });
+
+  // Mobile Drawer Tabs
+  el.mobTabLayers.addEventListener("click", () => {
+    el.mobTabLayers.classList.add("active");
+    el.mobTabInspector.classList.remove("active");
+    el.panelLayers.classList.remove("mobile-hidden");
+    el.panelInspector.classList.add("mobile-hidden");
+  });
+  el.mobTabInspector.addEventListener("click", () => {
+    el.mobTabInspector.classList.add("active");
+    el.mobTabLayers.classList.remove("active");
+    el.panelInspector.classList.remove("mobile-hidden");
+    el.panelLayers.classList.add("mobile-hidden");
+  });
+
+  // Keyboard arrow nudging in Composite mode
+  window.addEventListener("keydown", e => {
+    if (state.mode !== "composite") return;
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+    const layer = getSelectedLayer();
+    if (!layer || layer.category === "bg") return;
+    const step = e.shiftKey ? 5 : 1;
+    if (e.key === "ArrowLeft") { e.preventDefault(); layer.x = Math.max(0, layer.x - step); renderStage(); renderInspector(); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); layer.x = Math.min(100, layer.x + step); renderStage(); renderInspector(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); layer.y = Math.max(0, layer.y - step); renderStage(); renderInspector(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); layer.y = Math.min(100, layer.y + step); renderStage(); renderInspector(); }
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
